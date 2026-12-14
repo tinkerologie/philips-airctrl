@@ -252,16 +252,6 @@ class Client:
             logger.warning("skipping an unreadable %s status: %s", source, err)
             return None
 
-    def _request_status_observation(self) -> Any:
-        """Send an Observe GET (new token, same session) and return its requester."""
-        request = Message(
-            code=GET,
-            transport_tuning=Unreliable,
-            uri=f"coap://{self.host}:{self.port}{self.STATUS_PATH}",
-        )
-        request.opt.observe = 0
-        return self._context.request(request)
-
     async def _register_status_observation(
         self, timeout: float | None = None
     ) -> tuple[Any, Message | None]:
@@ -271,7 +261,13 @@ class Client:
         time; its future stays pending. A failure or cancellation cancels the
         registration before it propagates.
         """
-        requester = self._request_status_observation()
+        request = Message(
+            code=GET,
+            transport_tuning=Unreliable,
+            uri=f"coap://{self.host}:{self.port}{self.STATUS_PATH}",
+        )
+        request.opt.observe = 0
+        requester = self._context.request(request)
         try:
             done, _ = await asyncio.wait({requester.response}, timeout=timeout)
             response: Message | None = requester.response.result() if done else None
