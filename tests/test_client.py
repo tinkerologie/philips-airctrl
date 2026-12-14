@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -74,19 +75,29 @@ def _requester(
     error: Any = None,
     successful: bool = True,
 ) -> MagicMock:
-    """Build a requester with a FakeObservation and an awaitable first response."""
+    """Build a requester with a FakeObservation and a first-response future.
+
+    Like aiocoap, the first response is a future, so it can be awaited,
+    waited on, cancelled and completed late. With ``reported=None`` and no
+    ``error`` it stays pending.
+    """
     requester = MagicMock()
     requester.observation = FakeObservation()
-
-    async def first_response() -> Any:
-        if error is not None:
-            raise error
-        if reported is None:
-            await asyncio.Event().wait()
-        return _response(reported, max_age, successful=successful)
-
-    requester.response = first_response()
+    requester.response = asyncio.get_running_loop().create_future()
+    if error is not None:
+        requester.response.set_exception(error)
+    elif reported is not None:
+        requester.response.set_result(_response(reported, max_age, successful=successful))
     return requester
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Yield to the event loop until ``condition()`` holds."""
+    for _ in range(2000):
+        if condition():
+            return
+        await asyncio.sleep(0.001)
+    raise AssertionError("condition not reached")
 
 
 def _observing_client() -> tuple[Client, MagicMock, MagicMock]:
@@ -967,20 +978,218 @@ class TestObserveStatusRenewal:
         second.observation.cancel.assert_called_once_with()
 
     @pytest.mark.asyncio
-    async def test_renewal_that_never_answers_times_out(self):
+    @pytest.mark.parametrize("late", ['{"power": false}', '{"power": true}'])
+    async def test_unanswered_renewal_is_kept_and_its_late_answer_yielded(self, late):
+        # AWS_Philips_AIR_Combo@86 pushes only to the newest token and answers
+        # a registration on its next state change, possibly minutes later. The
+        # late answer is yielded like a notification, even when unchanged.
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
         second = _requester(None)
         context.request.side_effect = [first, second]
 
-        with patch.object(client_module, "RENEWAL_TIMEOUT", 0.01):
-            stream = client.observe_status(renew_interval=0.01)
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0):
+            stream = client.observe_status(renew_interval=0.2)
+            assert await anext(stream) == {"power": True}
+            waiting = asyncio.ensure_future(anext(stream))
+            await _until(lambda: first.observation.cancelled)
+            assert not waiting.done()
+            assert not second.response.cancelled()
+            second.response.set_result(_response(late))
+            assert await waiting == json.loads(late)
+            second.observation.push(_response('{"power": "push"}'))
+            assert await anext(stream) == {"power": "push"}
+            second.observation.cancel.assert_not_called()
+            await stream.aclose()
+
+        assert context.request.call_count == 2
+        first.observation.cancel.assert_called_once_with()
+        second.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_next_unanswered_renewal_replaces_the_kept_one(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+        third = _requester(None)
+        context.request.side_effect = [first, second, third]
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0):
+            stream = client.observe_status(renew_interval=0.1)
             await anext(stream)
-            with pytest.raises(TimeoutError):
-                await anext(stream)
+            late = asyncio.ensure_future(anext(stream))
+            await _until(lambda: second.observation.cancelled)
+            assert second.response.cancelled()
+            third.response.set_result(_response('{"power": false}'))
+            assert await late == {"power": False}
+            await stream.aclose()
+
+        assert context.request.call_count == 3
+        first.observation.cancel.assert_called_once_with()
+        second.observation.cancel.assert_called_once_with()
+        third.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_error_answer_to_a_kept_renewal_raises(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+        context.request.side_effect = [first, second]
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0):
+            stream = client.observe_status(renew_interval=0.2)
+            await anext(stream)
+            late = asyncio.ensure_future(anext(stream))
+            await _until(lambda: first.observation.cancelled)
+            second.response.set_exception(NetworkError("unreachable"))
+            with pytest.raises(NetworkError):
+                await late
 
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_closing_while_a_renewal_is_kept_drops_it(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+        context.request.side_effect = [first, second]
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0):
+            stream = client.observe_status(renew_interval=0.2)
+            await anext(stream)
+            late = asyncio.ensure_future(anext(stream))
+            await _until(lambda: first.observation.cancelled)
+            late.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await late
+
+        assert second.response.cancelled()
+        second.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_cancelling_during_a_renewal_cancels_both_observations(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+        context.request.side_effect = [first, second]
+
+        stream = client.observe_status(renew_interval=0.01)
+        await anext(stream)
+        waiting = asyncio.ensure_future(anext(stream))
+        await _until(lambda: context.request.call_count == 2)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+        assert second.response.cancelled()
+        first.observation.cancel.assert_called_once_with()
+        second.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_error_on_the_old_token_during_a_renewal_is_dropped(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+
+        def request(_: Any) -> MagicMock:
+            if context.request.call_count == 1:
+                return first
+            first.observation.push(NetworkError("late error on the old token"))
+            return second
+
+        context.request.side_effect = request
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0.02):
+            stream = client.observe_status(renew_interval=0.01)
+            await anext(stream)
+            late = asyncio.ensure_future(anext(stream))
+            await _until(lambda: first.observation.cancelled)
+            second.response.set_result(_response('{"power": false}'))
+            assert await late == {"power": False}
+            await stream.aclose()
+
+    @pytest.mark.asyncio
+    async def test_push_to_the_old_token_during_a_renewal_is_yielded(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+
+        def request(_: Any) -> MagicMock:
+            if context.request.call_count == 1:
+                return first
+            first.observation.push(_response('{"power": false}'))
+            return second
+
+        context.request.side_effect = request
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0.02):
+            stream = client.observe_status(renew_interval=0.2)
+            await anext(stream)
+            assert await anext(stream) == {"power": False}
+            await stream.aclose()
+
+        first.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_late_answer_during_the_next_renewal_is_yielded(self):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}')
+        second = _requester(None)
+        third = _requester(None)
+
+        def request(_: Any) -> MagicMock:
+            if context.request.call_count == 1:
+                return first
+            if context.request.call_count == 2:
+                return second
+            second.response.set_result(_response('{"power": false}'))
+            return third
+
+        context.request.side_effect = request
+
+        with patch.object(client_module, "RENEWAL_TIMEOUT", 0.02):
+            stream = client.observe_status(renew_interval=0.05)
+            await anext(stream)
+            assert await anext(stream) == {"power": False}
+            await stream.aclose()
+
+        assert context.request.call_count == 3
+        second.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("renew_interval", [0, False])
+    async def test_zero_renew_interval_disables_renewal(self, renew_interval):
+        client, context, _ = _observing_client()
+        first = _requester('{"power": true}', max_age=None)
+        context.request.side_effect = [first]
+
+        with patch.object(client_module, "DEFAULT_MAX_AGE", 0.01):
+            stream = client.observe_status(renew_interval=renew_interval)
+            await anext(stream)
+            waiting = asyncio.ensure_future(anext(stream))
+            await asyncio.sleep(0.05)
+        assert context.request.call_count == 1
+        first.observation.push(_response('{"power": false}'))
+        assert await waiting == {"power": False}
+        await stream.aclose()
+
+        first.observation.cancel.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test_cancelling_the_initial_registration_drops_it(self):
+        client, context, _ = _observing_client()
+        first = _requester(None)
+        context.request.side_effect = [first]
+
+        waiting = asyncio.ensure_future(anext(client.observe_status()))
+        await _until(lambda: context.request.call_count == 1)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+        assert first.response.cancelled()
+        first.observation.cancel.assert_called_once_with()
 
     @pytest.mark.asyncio
     async def test_timeout_from_the_observation_itself_propagates(self):
@@ -1024,10 +1233,10 @@ class TestObserveStatusRenewal:
         assert "network error while observing status" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_rejects_a_non_positive_renew_interval(self):
+    async def test_rejects_a_negative_renew_interval(self):
         client, _, _ = _observing_client()
         with pytest.raises(ValueError, match="renew_interval"):
-            await anext(client.observe_status(renew_interval=0))
+            await anext(client.observe_status(renew_interval=-1))
 
     @pytest.mark.asyncio
     async def test_device_ending_a_renewal_does_not_cancel_twice(self):
@@ -1222,10 +1431,8 @@ class TestObserveStatusUndecryptablePush:
         first = MagicMock()
         first.observation = FakeObservation()
 
-        async def respond() -> Any:
-            return response
-
-        first.response = respond()
+        first.response = asyncio.get_running_loop().create_future()
+        first.response.set_result(response)
         context.request.side_effect = [first]
 
         with pytest.raises(KeyError, match="reported"):
@@ -1259,10 +1466,8 @@ class TestObserveStatusUndecryptablePush:
         first = MagicMock()
         first.observation = FakeObservation()
 
-        async def respond() -> Any:
-            return first_response
-
-        first.response = respond()
+        first.response = asyncio.get_running_loop().create_future()
+        first.response.set_result(first_response)
         for push in pushes:
             first.observation.push(push)
         context.request.side_effect = [first]

@@ -24,9 +24,16 @@ RETRY_DELAY = 0.5
 # Max-Age (seconds) assumed when a response carries no usable value; CoAP's
 # default Max-Age is also 60 (RFC 7252 §5.10.5).
 DEFAULT_MAX_AGE = 60
-# Bound on a renewal's initial response. A device that stops answering then
-# raises instead of leaving the observation silently lapsed.
+# How long a renewal waits for its first response before it is kept unanswered.
 RENEWAL_TIMEOUT = 10.0
+
+
+def _discard(future: asyncio.Future[Message]) -> None:
+    """Cancel a pending future, or retrieve a finished one's error so asyncio does not log it."""
+    if not future.done():
+        future.cancel()
+    elif not future.cancelled():
+        future.exception()
 
 
 class ClientNotInitialisedError(RuntimeError):
@@ -245,27 +252,38 @@ class Client:
             logger.warning("skipping an unreadable %s status: %s", source, err)
             return None
 
-    async def _register_status_observation(self, timeout: float | None = None) -> tuple[Any, Any]:
-        """Register an Observe on the status resource and await its first response.
+    def _discard_requester(self, requester: Any) -> None:
+        """Cancel a requester's observation and its first response if still pending."""
+        self._cancel_observation(requester)
+        _discard(requester.response)
 
-        Uses the existing context and encryption session (no new sync). If the
-        response fails, times out or is cancelled, the registration is
-        cancelled before the error propagates, so no requester leaks.
-        """
+    def _request_status_observation(self) -> Any:
+        """Send an Observe GET (new token, same session) and return its requester."""
         request = Message(
             code=GET,
             transport_tuning=Unreliable,
             uri=f"coap://{self.host}:{self.port}{self.STATUS_PATH}",
         )
         request.opt.observe = 0
-        requester = self._context.request(request)
+        return self._context.request(request)
+
+    async def _register_status_observation(
+        self, timeout: float | None = None
+    ) -> tuple[Any, Message | None]:
+        """Register an Observe on the status resource and wait for its first response.
+
+        With ``timeout``, returns ``None`` as the response when unanswered in
+        time; its future stays pending. A failure or cancellation cancels the
+        registration before it propagates.
+        """
+        requester = self._request_status_observation()
         try:
-            async with asyncio.timeout(timeout):
-                response = await requester.response
+            done, _ = await asyncio.wait({requester.response}, timeout=timeout)
+            response: Message | None = requester.response.result() if done else None
         except BaseException as err:
             if isinstance(err, NetworkError):
                 logger.error("network error while observing status")
-            self._cancel_observation(requester)
+            self._discard_requester(requester)
             raise
         return requester, response
 
@@ -278,70 +296,117 @@ class Client:
         the stream would otherwise go silent after a few minutes while the
         device stays reachable. The registration is renewed every Max-Age
         seconds of the latest registration response (RFC 7641 §3.3.1), or
-        every ``renew_interval`` seconds when given. Each renewal sends a new
-        request (a new token) on the same encryption session, without a new
-        sync, and the replaced observation is cancelled once the new one has
-        answered. A renewal's first status is only yielded when it differs from
-        the last status yielded; device notifications are never suppressed. A
-        successful status response that cannot be decrypted, including the
+        every ``renew_interval`` seconds when given; ``0`` disables renewal.
+        Each renewal sends a new token on the same session and cancels the
+        replaced observation. A renewal answered in time is only yielded when
+        its status changed.
+
+        Push-only firmware (``AWS_Philips_AIR_Combo@86``) answers only on a
+        state change and pushes only to the newest token, so a renewal
+        unanswered after ``RENEWAL_TIMEOUT`` stays the active observation and
+        its late answer is yielded like a notification.
+
+        A successful status response that cannot be decrypted, including the
         registration response, is logged and skipped, and the observation
         continues, so the first status yielded is the first readable one and
         may come from a later notification or renewal. Error responses, a
-        status without ``state.reported``, network errors and timeouts still
-        raise. If every status is unreadable, the stream yields nothing until
-        the observation ends or is renewed; callers that need a liveness
-        guarantee should use their own timeout.
+        status without ``state.reported`` and network errors still raise, so
+        callers can reconnect. A device that stops answering does not raise;
+        callers that need liveness should use their own timeout.
 
-        The observation is cancelled whenever the generator exits. A renewal
-        that fails raises ``NetworkError``, or ``TimeoutError`` after
-        ``RENEWAL_TIMEOUT`` seconds, so callers can reconnect.
+        The observation is cancelled whenever the generator exits.
 
         Raises:
-            ValueError: If ``renew_interval`` is not positive.
+            ValueError: If ``renew_interval`` is negative.
         """
-        if renew_interval is not None and renew_interval <= 0:
-            raise ValueError("renew_interval must be positive")
+        if renew_interval is not None and renew_interval < 0:
+            raise ValueError("renew_interval must not be negative")
         loop = asyncio.get_running_loop()
         logger.debug("observing status")
         requester, response = await self._register_status_observation()
+        pending_response: asyncio.Future[Message] | None = None
+        next_notification: asyncio.Future[Message] | None = None
         try:
             last_status = self._read_observed_status(response, "registration")
+            interval = renew_interval or self._max_age(response)
             # Start the renewal clock before yielding, so time the caller spends
             # on the first status does not delay the first renewal.
-            deadline = loop.time() + (renew_interval or self._max_age(response))
+            deadline = loop.time() + interval if renew_interval != 0 else None
             notifications = aiter(requester.observation)
             if last_status is not None:
                 yield last_status
             while True:
-                renewal_due = asyncio.timeout_at(deadline)
-                try:
-                    async with renewal_due:
-                        response = await anext(notifications)
-                except StopAsyncIteration:
-                    # The device ended the observation: stop rather than
-                    # re-register against a resource that refuses Observe.
-                    return
-                except TimeoutError:
-                    if not renewal_due.expired():
-                        raise
+                if next_notification is None:
+                    next_notification = asyncio.ensure_future(anext(notifications))
+                waiting = {next_notification}
+                if pending_response is not None:
+                    waiting.add(pending_response)
+                timeout = None if deadline is None else max(deadline - loop.time(), 0)
+                done, _ = await asyncio.wait(
+                    waiting, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                )
+                if pending_response is not None and pending_response in done:
+                    response = pending_response.result()
+                    pending_response = None
+                    logger.debug("late answer to a status observation renewal")
+                    interval = renew_interval or self._max_age(response)
+                    deadline = loop.time() + interval
+                    status = self._read_observed_status(response, "renewal")
+                elif next_notification in done:
+                    finished, next_notification = next_notification, None
+                    try:
+                        response = finished.result()
+                    except StopAsyncIteration:
+                        # The device ended the observation: stop rather than
+                        # re-register against a resource that refuses Observe.
+                        return
+                    status = self._read_observed_status(response, "notification")
+                else:
                     logger.debug("renewing status observation")
                     new_requester, response = await self._register_status_observation(
                         timeout=RENEWAL_TIMEOUT
                     )
+                    # Statuses that reached the replaced observation while the
+                    # renewal waited are still yielded, oldest first.
+                    arrived = []
+                    for future in (next_notification, pending_response):
+                        if future is None:
+                            continue
+                        if future.done() and not future.cancelled() and not future.exception():
+                            arrived.append(future.result())
+                        else:
+                            _discard(future)
+                    next_notification = pending_response = None
                     self._cancel_observation(requester)
                     requester = new_requester
                     notifications = aiter(requester.observation)
-                    deadline = loop.time() + (renew_interval or self._max_age(response))
+                    for item in arrived:
+                        status = self._read_observed_status(item, "notification")
+                        if status is not None:
+                            last_status = status
+                            yield status
+                    if response is None:
+                        logger.debug(
+                            "status observation renewal unanswered after %s seconds, keeping it",
+                            RENEWAL_TIMEOUT,
+                        )
+                        pending_response = requester.response
+                        deadline = loop.time() + interval
+                        continue
+                    interval = renew_interval or self._max_age(response)
+                    deadline = loop.time() + interval
                     status = self._read_observed_status(response, "renewal")
-                    if status is None or status == last_status:
+                    if status == last_status:
                         continue
-                else:
-                    status = self._read_observed_status(response, "notification")
-                    if status is None:
-                        continue
+                if status is None:
+                    continue
                 last_status = status
                 yield status
         finally:
+            if next_notification is not None:
+                _discard(next_notification)
+            if pending_response is not None:
+                _discard(pending_response)
             self._cancel_observation(requester)
 
     async def set_control_value(
