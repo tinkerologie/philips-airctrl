@@ -252,11 +252,6 @@ class Client:
             logger.warning("skipping an unreadable %s status: %s", source, err)
             return None
 
-    def _discard_requester(self, requester: Any) -> None:
-        """Cancel a requester's observation and its first response if still pending."""
-        self._cancel_observation(requester)
-        _discard(requester.response)
-
     def _request_status_observation(self) -> Any:
         """Send an Observe GET (new token, same session) and return its requester."""
         request = Message(
@@ -283,7 +278,8 @@ class Client:
         except BaseException as err:
             if isinstance(err, NetworkError):
                 logger.error("network error while observing status")
-            self._discard_requester(requester)
+            self._cancel_observation(requester)
+            _discard(requester.response)
             raise
         return requester, response
 
