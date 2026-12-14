@@ -1130,6 +1130,7 @@ class TestObserveStatusRenewal:
             await stream.aclose()
 
         first.observation.cancel.assert_called_once_with()
+        assert second.response.cancelled()
 
     @pytest.mark.asyncio
     async def test_late_answer_during_the_next_renewal_is_yielded(self):
@@ -1143,7 +1144,8 @@ class TestObserveStatusRenewal:
                 return first
             if context.request.call_count == 2:
                 return second
-            second.response.set_result(_response('{"power": false}'))
+            second.response.set_result(_response('{"power": "answer"}'))
+            second.observation.push(_response('{"power": "push"}'))
             return third
 
         context.request.side_effect = request
@@ -1151,7 +1153,8 @@ class TestObserveStatusRenewal:
         with patch.object(client_module, "RENEWAL_TIMEOUT", 0.02):
             stream = client.observe_status(renew_interval=0.05)
             await anext(stream)
-            assert await anext(stream) == {"power": False}
+            assert await anext(stream) == {"power": "answer"}
+            assert await anext(stream) == {"power": "push"}
             await stream.aclose()
 
         assert context.request.call_count == 3

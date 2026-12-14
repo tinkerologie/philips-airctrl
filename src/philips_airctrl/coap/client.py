@@ -363,19 +363,21 @@ class Client:
                         timeout=RENEWAL_TIMEOUT
                     )
                     # Statuses that reached the replaced observation while the
-                    # renewal waited are still yielded, oldest first.
+                    # renewal waited are still yielded, oldest first: aiocoap
+                    # settles the first response before any notification.
                     arrived = []
-                    for future in (next_notification, pending_response):
+                    for future in (pending_response, next_notification):
                         if future is None:
                             continue
                         if future.done() and not future.cancelled() and not future.exception():
                             arrived.append(future.result())
                         else:
                             _discard(future)
-                    next_notification = pending_response = None
+                    next_notification = None
                     self._cancel_observation(requester)
                     requester = new_requester
                     notifications = aiter(requester.observation)
+                    pending_response = requester.response if response is None else None
                     for item in arrived:
                         status = self._read_observed_status(item, "notification")
                         if status is not None:
@@ -386,7 +388,6 @@ class Client:
                             "status observation renewal unanswered after %s seconds, keeping it",
                             RENEWAL_TIMEOUT,
                         )
-                        pending_response = requester.response
                         deadline = loop.time() + interval
                         continue
                     interval = renew_interval or self._max_age(response)
