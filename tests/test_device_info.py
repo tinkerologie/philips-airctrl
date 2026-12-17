@@ -273,6 +273,21 @@ class TestDeviceInfoExtractor:
 
         mock_client.shutdown.assert_called_once()
 
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_get_device_info_forwards_transports(self, transports):
+        mock_client = AsyncMock()
+        mock_client.get_status.return_value = ({"D01S05": "HU5710/00"}, 60)
+
+        with patch(
+            "philips_airctrl.device_info.Client.create",
+            new_callable=AsyncMock,
+            return_value=mock_client,
+        ) as mock_create:
+            extractor = DeviceInfoExtractor("192.168.1.100", 5683, transports=transports)
+            await extractor.get_device_info()
+
+        mock_create.assert_awaited_once_with(host="192.168.1.100", port=5683, transports=transports)
+
     def test_export_json_pretty(self):
         from philips_airctrl.models import ConnectionInfo
 

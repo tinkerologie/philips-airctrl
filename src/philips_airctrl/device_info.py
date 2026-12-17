@@ -659,13 +659,29 @@ def generate_ha_config(host: str, status: dict[str, Any]) -> HAConfig:
 class DeviceInfoExtractor:
     """Extract comprehensive device information for Home Assistant integration."""
 
-    def __init__(self, host: str, port: int = 5683) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int = 5683,
+        *,
+        transports: list[str] | None = None,
+    ) -> None:
+        """Initialise device info extractor.
+
+        Args:
+            host: Device address.
+            port: Device CoAP port.
+            transports: Optional list of aiocoap client transport names (for
+                example ``["simple6"]``). Overrides ``AIOCOAP_CLIENT_TRANSPORT``
+                when provided; ``None`` preserves aiocoap defaults.
+        """
         self.host = host
         self.port = port
+        self._transports: list[str] | None = list(transports) if transports is not None else None
 
     async def get_device_info(self) -> DeviceReport:
         """Get comprehensive device information."""
-        client = await Client.create(host=self.host, port=self.port)
+        client = await Client.create(host=self.host, port=self.port, transports=self._transports)
 
         try:
             status, max_age = await client.get_status(observe=False)

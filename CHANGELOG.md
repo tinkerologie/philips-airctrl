@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional keyword-only `transports: list[str] | None = None` parameter on `CoAPClient`,
+  `CoAPClient.create()`, `DeviceDiscovery`, `DeviceInfoExtractor`, and `SetupWizard`, plus a
+  global `--coap-transport` CLI option (colon-separated format matching
+  `AIOCOAP_CLIENT_TRANSPORT`, e.g. `simple6`), to select aiocoap client transports without
+  changing defaults ([#56](https://github.com/tinkerologie/philips-airctrl/issues/56)).
+
 ## [1.6.0] - 2026-12-18
 
 ### Fixed

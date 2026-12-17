@@ -153,6 +153,64 @@ class TestClient:
             assert client.port == 5684
             mock_init.assert_called_once()
 
+    async def test_create_omitted_transports_uses_default_context(self):
+        mock_context = AsyncMock()
+        with (
+            patch(
+                "philips_airctrl.coap.client.Context.create_client_context",
+                new_callable=AsyncMock,
+                return_value=mock_context,
+            ) as mock_create_ctx,
+            patch.object(Client, "_sync", new_callable=AsyncMock),
+        ):
+            await Client.create("192.168.1.100")
+
+        mock_create_ctx.assert_awaited_once_with()
+
+    @pytest.mark.parametrize("sync", [True, False])
+    async def test_create_forwards_transports_independently_of_sync(self, sync):
+        mock_context = AsyncMock()
+        with (
+            patch(
+                "philips_airctrl.coap.client.Context.create_client_context",
+                new_callable=AsyncMock,
+                return_value=mock_context,
+            ) as mock_create_ctx,
+            patch.object(Client, "_sync", new_callable=AsyncMock) as mock_sync,
+        ):
+            await Client.create("192.168.1.100", sync=sync, transports=["simple6"])
+
+        mock_create_ctx.assert_awaited_once_with(transports=["simple6"])
+        if sync:
+            mock_sync.assert_awaited_once()
+        else:
+            mock_sync.assert_not_awaited()
+
+    async def test_async_context_manager_forwards_copied_transports(self):
+        mock_context = AsyncMock()
+        caller_transports = ["simple6"]
+        client = Client("192.168.1.100", transports=caller_transports)
+        caller_transports.append("udp6")
+
+        with (
+            patch(
+                "philips_airctrl.coap.client.Context.create_client_context",
+                new_callable=AsyncMock,
+                return_value=mock_context,
+            ) as mock_create_ctx,
+            patch.object(Client, "_sync", new_callable=AsyncMock),
+        ):
+            async with client:
+                pass
+
+        mock_create_ctx.assert_awaited_once_with(transports=["simple6"])
+
+    async def test_transports_is_keyword_only(self):
+        with pytest.raises(TypeError):
+            Client("192.168.1.100", 5683, ["simple6"])  # type: ignore[misc]
+        with pytest.raises(TypeError):
+            await Client.create("192.168.1.100", 5683, ["simple6"])  # type: ignore[misc]
+
     @pytest.mark.asyncio
     async def test_async_context_manager(self):
         with patch.object(Client, "_init", new_callable=AsyncMock) as mock_init:

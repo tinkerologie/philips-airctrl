@@ -19,6 +19,17 @@ from philips_airctrl.setup_wizard import SetupWizard
 logger = logging.getLogger(__package__)
 
 
+def _parse_coap_transport(value: str) -> list[str]:
+    """Parse a colon-separated list of aiocoap transport names."""
+    transports = value.split(":")
+    if not value or any(not part for part in transports):
+        raise argparse.ArgumentTypeError(
+            f"invalid CoAP transport specification {value!r}; "
+            "expected a colon-separated list of non-empty transport names (e.g. 'simple6')"
+        )
+    return transports
+
+
 def parse_args(args: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(
@@ -33,6 +44,16 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
         dest="debug",
         action="store_true",
         help="Enable debug output",
+    )
+    parser.add_argument(
+        "--coap-transport",
+        dest="coap_transport",
+        type=_parse_coap_transport,
+        default=None,
+        help=(
+            "Colon-separated aiocoap client transport names (e.g. 'simple6' or "
+            "'simple6:udp6'); overrides AIOCOAP_CLIENT_TRANSPORT"
+        ),
     )
     parser_status = subparsers.add_parser(
         "status",
@@ -217,7 +238,7 @@ async def handle_discover_command(args: argparse.Namespace) -> None:
     print("Discovering Philips air purifiers on the network...")
     print()
 
-    discovery = DeviceDiscovery(timeout=args.timeout)
+    discovery = DeviceDiscovery(timeout=args.timeout, transports=args.coap_transport)
 
     if args.network:
         devices = await discovery.discover_single_network(args.network)
@@ -267,7 +288,7 @@ async def handle_device_info_command(args: argparse.Namespace) -> None:
     """Handle the device-info command."""
     print(f"Gathering device information from {args.host}...")
 
-    extractor = DeviceInfoExtractor(args.host, args.port)
+    extractor = DeviceInfoExtractor(args.host, args.port, transports=args.coap_transport)
     device_info = await extractor.get_device_info()
 
     if args.format == "json":
@@ -283,9 +304,9 @@ async def handle_device_info_command(args: argparse.Namespace) -> None:
         print(output)
 
 
-async def handle_setup_command() -> None:
+async def handle_setup_command(args: argparse.Namespace) -> None:
     """Handle the setup command."""
-    wizard = SetupWizard()
+    wizard = SetupWizard(transports=args.coap_transport)
     await wizard.run()
 
 
@@ -296,7 +317,9 @@ async def handle_device_info_raw_command(args: argparse.Namespace) -> None:
     performing the encrypted sync handshake.  This is safe to use on push-only
     firmware variants that never answer a direct read of ``/sys/dev/status``.
     """
-    client = await CoAPClient.create(host=args.host, port=args.port, sync=False)
+    client = await CoAPClient.create(
+        host=args.host, port=args.port, sync=False, transports=args.coap_transport
+    )
     try:
         info = await client.get_device_info()
         print(json.dumps(info, indent=2))
@@ -315,7 +338,7 @@ async def async_main() -> None:
         await handle_discover_command(args)
         return
     if args.command == "setup":
-        await handle_setup_command()
+        await handle_setup_command(args)
         return
     if args.command == "device-info-raw":
         await handle_device_info_raw_command(args)
@@ -327,7 +350,9 @@ async def async_main() -> None:
 
     client = None
     try:
-        client = await CoAPClient.create(host=args.host, port=args.port)
+        client = await CoAPClient.create(
+            host=args.host, port=args.port, transports=args.coap_transport
+        )
         if args.command == "status":
             status, max_age = await client.get_status(observe=False)
             if args.json:

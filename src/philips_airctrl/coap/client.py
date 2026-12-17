@@ -52,9 +52,25 @@ class Client:
     SYNC_PATH = "/sys/dev/sync"
     INFO_PATH = "/sys/dev/info"
 
-    def __init__(self, host: str, port: int = 5683) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int = 5683,
+        *,
+        transports: list[str] | None = None,
+    ) -> None:
+        """Initialise client configuration without opening a CoAP context yet.
+
+        Args:
+            host: Device address.
+            port: Device CoAP port.
+            transports: Optional list of aiocoap client transport names (for
+                example ``["simple6"]``). Overrides ``AIOCOAP_CLIENT_TRANSPORT``
+                when provided; ``None`` preserves aiocoap defaults.
+        """
         self.host = host
         self.port = port
+        self._transports: list[str] | None = list(transports) if transports is not None else None
         self._client_context: Context | None = None
         self._encryption_context: EncryptionContext | None = None
         # The teardown in flight, if any, and every pending teardown: asyncio
@@ -64,7 +80,12 @@ class Client:
         self._pending_shutdowns: set[asyncio.Task[None]] = set()
 
     async def _init(self, sync: bool = True) -> None:
-        self._client_context = await Context.create_client_context()
+        if self._transports is None:
+            self._client_context = await Context.create_client_context()
+        else:
+            self._client_context = await Context.create_client_context(
+                transports=list(self._transports)
+            )
         self._encryption_context = EncryptionContext()
         if sync:
             await self._sync()
@@ -82,7 +103,14 @@ class Client:
         return self._encryption_context
 
     @classmethod
-    async def create(cls, host: str, port: int = 5683, *, sync: bool = True) -> Self:
+    async def create(
+        cls,
+        host: str,
+        port: int = 5683,
+        *,
+        sync: bool = True,
+        transports: list[str] | None = None,
+    ) -> Self:
         """Create a client and its CoAP context.
 
         Args:
@@ -91,8 +119,12 @@ class Client:
             sync: When ``True`` (the default), perform the encrypted sync
                 handshake. Pass ``False`` to only read plaintext resources
                 such as ``/sys/dev/info``.
+            transports: Optional list of aiocoap client transport names (for
+                example ``["simple6"]``). Overrides ``AIOCOAP_CLIENT_TRANSPORT``
+                when provided; ``None`` preserves aiocoap defaults. Independent
+                of ``sync``.
         """
-        obj = cls(host, port)
+        obj = cls(host, port, transports=transports)
         await obj._init(sync=sync)
         return obj
 

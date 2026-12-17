@@ -299,7 +299,7 @@ class TestAsyncMain:
             mock_parse.return_value = mock_args
 
             await async_main()
-            mock_hs.assert_called_once()
+            mock_hs.assert_called_once_with(mock_args)
 
     @pytest.mark.asyncio
     async def test_debug_mode(self):
@@ -549,7 +549,9 @@ class TestHandleSetupCommand:
         mock_wizard.run = AsyncMock()
 
         with patch("philips_airctrl.cli.SetupWizard", return_value=mock_wizard):
-            await handle_setup_command()
+            args = MagicMock()
+            args.coap_transport = None
+            await handle_setup_command(args)
             mock_wizard.run.assert_called_once()
 
 
@@ -640,10 +642,13 @@ class TestHandleDeviceInfoRawCommand:
             args = MagicMock()
             args.host = "192.168.1.100"
             args.port = 5683
+            args.coap_transport = None
 
             await handle_device_info_raw_command(args)
 
-            mock_create.assert_called_once_with(host="192.168.1.100", port=5683, sync=False)
+            mock_create.assert_called_once_with(
+                host="192.168.1.100", port=5683, sync=False, transports=None
+            )
 
     @pytest.mark.asyncio
     async def test_shutdown_called_on_error(self):
@@ -681,3 +686,127 @@ class TestAsyncMainDeviceInfoRaw:
 
             await async_main()
             mock_handler.assert_called_once_with(mock_args)
+
+
+class TestCoapTransportCli:
+    def test_default_coap_transport_is_none(self):
+        args = parse_args(["status", "-H", "192.168.1.100"])
+        assert args.coap_transport is None
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("simple6", ["simple6"]),
+            ("simple6:udp6", ["simple6", "udp6"]),
+        ],
+    )
+    def test_parses_coap_transport_values(self, raw, expected):
+        args = parse_args(["--coap-transport", raw, "status", "-H", "192.168.1.100"])
+        assert args.coap_transport == expected
+
+    @pytest.mark.parametrize("raw", ["", ":simple6", "simple6:", "simple6::udp6"])
+    def test_rejects_empty_or_malformed_coap_transport(self, raw):
+        with pytest.raises(SystemExit):
+            parse_args(["--coap-transport", raw, "status", "-H", "192.168.1.100"])
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_async_main_forwards_coap_transport(self, transports):
+        mock_client = AsyncMock()
+        mock_client.get_status.return_value = ({"power": True}, 60)
+
+        with (
+            patch("philips_airctrl.cli.parse_args") as mock_parse,
+            patch(
+                "philips_airctrl.cli.CoAPClient.create",
+                new_callable=AsyncMock,
+                return_value=mock_client,
+            ) as mock_create,
+            patch("builtins.print"),
+        ):
+            mock_args = MagicMock()
+            mock_args.host = "192.168.1.100"
+            mock_args.port = 5683
+            mock_args.debug = False
+            mock_args.command = "status"
+            mock_args.json = False
+            mock_args.coap_transport = transports
+            mock_parse.return_value = mock_args
+
+            await async_main()
+
+        mock_create.assert_awaited_once_with(host="192.168.1.100", port=5683, transports=transports)
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_discover_forwards_coap_transport(self, transports):
+        mock_discovery = MagicMock()
+        mock_discovery.discover_devices = AsyncMock(return_value=[])
+        mock_discovery.get_network_ranges.return_value = []
+
+        with (
+            patch("philips_airctrl.cli.DeviceDiscovery", return_value=mock_discovery) as mock_cls,
+            patch("builtins.print"),
+        ):
+            args = MagicMock()
+            args.network = None
+            args.timeout = 5.0
+            args.coap_transport = transports
+            await handle_discover_command(args)
+
+        mock_cls.assert_called_once_with(timeout=5.0, transports=transports)
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_device_info_forwards_coap_transport(self, transports):
+        mock_extractor = MagicMock()
+        mock_extractor.get_device_info = AsyncMock(return_value=MagicMock(spec=DeviceReport))
+        mock_extractor.export_json.return_value = "{}"
+
+        with (
+            patch(
+                "philips_airctrl.cli.DeviceInfoExtractor", return_value=mock_extractor
+            ) as mock_cls,
+            patch("builtins.print"),
+        ):
+            args = MagicMock()
+            args.host = "192.168.1.100"
+            args.port = 5683
+            args.format = "json"
+            args.output = None
+            args.coap_transport = transports
+            await handle_device_info_command(args)
+
+        mock_cls.assert_called_once_with("192.168.1.100", 5683, transports=transports)
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_device_info_raw_forwards_coap_transport(self, transports):
+        mock_client = AsyncMock()
+        mock_client.get_device_info.return_value = {"modelid": "HU5710/00"}
+
+        with (
+            patch(
+                "philips_airctrl.cli.CoAPClient.create",
+                new_callable=AsyncMock,
+                return_value=mock_client,
+            ) as mock_create,
+            patch("builtins.print"),
+        ):
+            args = MagicMock()
+            args.host = "192.168.1.100"
+            args.port = 5683
+            args.coap_transport = transports
+            await handle_device_info_raw_command(args)
+
+        mock_create.assert_awaited_once_with(
+            host="192.168.1.100", port=5683, sync=False, transports=transports
+        )
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_setup_forwards_coap_transport(self, transports):
+        mock_wizard = MagicMock()
+        mock_wizard.run = AsyncMock()
+
+        with patch("philips_airctrl.cli.SetupWizard", return_value=mock_wizard) as mock_cls:
+            args = MagicMock()
+            args.coap_transport = transports
+            await handle_setup_command(args)
+
+        mock_cls.assert_called_once_with(transports=transports)

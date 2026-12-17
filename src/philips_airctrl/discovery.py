@@ -18,8 +18,17 @@ logger = logging.getLogger(__name__)
 class DeviceDiscovery:
     """Discover Philips air purifier devices on the network."""
 
-    def __init__(self, timeout: float = 5.0) -> None:
+    def __init__(self, timeout: float = 5.0, *, transports: list[str] | None = None) -> None:
+        """Initialise network discovery.
+
+        Args:
+            timeout: Per-host CoAP timeout in seconds.
+            transports: Optional list of aiocoap client transport names (for
+                example ``["simple6"]``). Overrides ``AIOCOAP_CLIENT_TRANSPORT``
+                when provided; ``None`` preserves aiocoap defaults.
+        """
         self.timeout = timeout
+        self._transports: list[str] | None = list(transports) if transports is not None else None
 
     def get_network_ranges(self) -> list[str]:
         """Get all local network ranges to scan."""
@@ -67,7 +76,7 @@ class DeviceDiscovery:
 
             try:
                 client = await asyncio.wait_for(
-                    Client.create(host=ip, port=5683),
+                    Client.create(host=ip, port=5683, transports=self._transports),
                     timeout=self.timeout,
                 )
 

@@ -21,7 +21,15 @@ if TYPE_CHECKING:
 class SetupWizard:
     """Interactive setup wizard for discovering and configuring devices."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, transports: list[str] | None = None) -> None:
+        """Initialise the interactive setup wizard.
+
+        Args:
+            transports: Optional list of aiocoap client transport names (for
+                example ``["simple6"]``). Overrides ``AIOCOAP_CLIENT_TRANSPORT``
+                when provided; ``None`` preserves aiocoap defaults.
+        """
+        self._transports: list[str] | None = list(transports) if transports is not None else None
         self.discovered_devices: list[DeviceInfo] = []
         self.selected_device: DeviceInfo | None = None
         self.device_info: DeviceReport | None = None
@@ -76,7 +84,7 @@ class SetupWizard:
             network = click.prompt("Enter network to scan (e.g., 192.168.1.0/24)")
             networks = [network]
 
-        discovery = DeviceDiscovery(timeout=3.0)
+        discovery = DeviceDiscovery(timeout=3.0, transports=self._transports)
 
         with click.progressbar(length=100, label="Scanning network...") as bar:
             discovery_task = asyncio.create_task(discovery.discover_devices(networks))
@@ -131,7 +139,7 @@ class SetupWizard:
         click.echo()
 
         device = self._require_device()
-        extractor = DeviceInfoExtractor(device.ip, device.port)
+        extractor = DeviceInfoExtractor(device.ip, device.port, transports=self._transports)
 
         try:
             with click.progressbar(length=100, label="Analyzing device...") as bar:
