@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-18
+
 ### Fixed
 
 - `observe_status()` keeps a renewal that gets no answer within 10 s instead of raising `TimeoutError` ([#48](https://github.com/tinkerologie/philips-airctrl/issues/48)). Push-only firmware (`AWS_Philips_AIR_Combo@86`) answers only on a state change and pushes only to the newest token; the late answer is yielded like a notification.
