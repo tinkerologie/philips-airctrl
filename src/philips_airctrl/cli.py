@@ -16,7 +16,7 @@ from philips_airctrl.device_info import DeviceInfoExtractor
 from philips_airctrl.discovery import DeviceDiscovery
 from philips_airctrl.setup_wizard import SetupWizard
 
-logger = logging.getLogger(__package__)
+logger: logging.Logger = logging.getLogger(__package__)
 
 
 def _parse_coap_transport(value: str) -> list[str]:

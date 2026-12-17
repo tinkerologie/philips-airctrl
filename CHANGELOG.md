@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-18
+
 ### Added
 
 - Optional keyword-only `transports: list[str] | None = None` parameter on `CoAPClient`,
@@ -16,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   global `--coap-transport` CLI option (colon-separated format matching
   `AIOCOAP_CLIENT_TRANSPORT`, e.g. `simple6`), to select aiocoap client transports without
   changing defaults ([#56](https://github.com/tinkerologie/philips-airctrl/issues/56)).
+
+### Changed
+
+- Added explicit `logging.Logger` type annotations to exported module loggers (`cli`,
+  `coap.client`, `device_info`, `discovery`), achieving 100.0% public type completeness
+  under `pyright --verifytypes` ([#73](https://github.com/tinkerologie/philips-airctrl/issues/73)).
 
 ## [1.6.0] - 2026-12-18
 

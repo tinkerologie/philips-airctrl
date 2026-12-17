@@ -12,7 +12,7 @@ import netifaces
 from philips_airctrl.coap.client import Client
 from philips_airctrl.models import DeviceInfo
 
-logger = logging.getLogger(__name__)
+logger: logging.Logger = logging.getLogger(__name__)
 
 
 class DeviceDiscovery:
