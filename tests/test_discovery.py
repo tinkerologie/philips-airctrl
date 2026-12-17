@@ -263,3 +263,26 @@ class TestDeviceDiscovery:
             discovery = DeviceDiscovery()
             await discovery.discover_single_network("192.168.1.0/24")
             mock_dd.assert_called_once_with(["192.168.1.0/24"])
+
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_scan_ip_forwards_transports(self, transports):
+        mock_sock = MagicMock()
+        mock_sock.connect_ex.return_value = 0
+        mock_sock.__enter__ = MagicMock(return_value=mock_sock)
+        mock_sock.__exit__ = MagicMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.get_status.return_value = ({"D01S05": "HU5710/00"}, 60)
+
+        with (
+            patch("philips_airctrl.discovery.socket.socket", return_value=mock_sock),
+            patch(
+                "philips_airctrl.discovery.Client.create",
+                new_callable=AsyncMock,
+                return_value=mock_client,
+            ) as mock_create,
+        ):
+            discovery = DeviceDiscovery(timeout=5.0, transports=transports)
+            await discovery.scan_ip("192.168.1.100")
+
+        mock_create.assert_awaited_once_with(host="192.168.1.100", port=5683, transports=transports)

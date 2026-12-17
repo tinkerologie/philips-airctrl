@@ -93,6 +93,9 @@ philips-airctrl set -H 192.168.1.100 power=true mode=auto
 
 # Monitor status changes in real-time
 philips-airctrl status-observe -H 192.168.1.100
+
+# Override the aiocoap transport (workaround for transport-dependent status timeouts)
+philips-airctrl --coap-transport simple6 status -H 192.168.1.100
 ```
 
 ### Extract Device Information

@@ -395,3 +395,46 @@ class TestConfigurationStepEdgeCases:
 
         yaml_file = tmp_path / "philips_airpurifier_config" / "192.168.1.50_ha_config.yaml"
         assert yaml_file.read_text() == "air_purifier: {}\n"
+
+
+class TestSetupWizardTransports:
+    @pytest.mark.parametrize("transports", [None, ["simple6"]])
+    async def test_forwards_transports_to_discovery_and_extractor(self, transports):
+        wizard = SetupWizard(transports=transports)
+        mock_discovery = MagicMock()
+        mock_discovery.discover_devices = AsyncMock(return_value=[_make_device()])
+
+        with (
+            patch("philips_airctrl.setup_wizard.click") as mock_click,
+            patch(
+                "philips_airctrl.setup_wizard.DeviceDiscovery",
+                return_value=mock_discovery,
+            ) as mock_discovery_cls,
+        ):
+            mock_click.confirm.return_value = True
+            mock_click.progressbar.return_value.__enter__ = MagicMock(return_value=MagicMock())
+            mock_click.progressbar.return_value.__exit__ = MagicMock(return_value=False)
+            await wizard._discovery_step()
+
+        mock_discovery_cls.assert_called_once_with(timeout=3.0, transports=transports)
+
+        wizard.selected_device = _make_device()
+        mock_extractor = MagicMock()
+        mock_extractor.get_device_info = AsyncMock(return_value=_make_report())
+
+        with (
+            patch("philips_airctrl.setup_wizard.click") as mock_click,
+            patch(
+                "philips_airctrl.setup_wizard.DeviceInfoExtractor",
+                return_value=mock_extractor,
+            ) as mock_extractor_cls,
+        ):
+            mock_click.progressbar.return_value.__enter__ = MagicMock(return_value=MagicMock())
+            mock_click.progressbar.return_value.__exit__ = MagicMock(return_value=False)
+            await wizard._device_info_step()
+
+        mock_extractor_cls.assert_called_once_with(
+            wizard.selected_device.ip,
+            wizard.selected_device.port,
+            transports=transports,
+        )
