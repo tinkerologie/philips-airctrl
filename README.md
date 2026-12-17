@@ -142,8 +142,9 @@ async def main():
         await client.set_control_values(data={"power": True, "mode": "auto"})
 
         # Observe real-time updates. The Observe registration is renewed every
-        # Max-Age seconds (or renew_interval=...) so the stream stays alive; a
-        # renewal that fails raises NetworkError or TimeoutError. A status push
+        # Max-Age seconds (or renew_interval=..., 0 disables it). An unanswered
+        # renewal is kept, so a silent device does not raise: add your own
+        # timeout for liveness. Network errors still raise. A status push
         # that cannot be decrypted is logged and skipped, so the first update
         # can come from a later push.
         async for update in client.observe_status():
