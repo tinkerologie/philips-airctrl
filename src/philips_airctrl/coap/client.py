@@ -18,7 +18,7 @@ from aiocoap.numbers.codes import GET, POST
 
 from philips_airctrl.coap.encryption import DigestMismatchError, EncryptionContext
 
-logger = logging.getLogger(__name__)
+logger: logging.Logger = logging.getLogger(__name__)
 
 RETRY_DELAY = 0.5
 # Max-Age (seconds) assumed when a response carries no usable value; CoAP's

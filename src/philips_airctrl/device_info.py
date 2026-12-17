@@ -19,7 +19,7 @@ from philips_airctrl.models import (
     SensorConfig,
 )
 
-logger = logging.getLogger(__name__)
+logger: logging.Logger = logging.getLogger(__name__)
 
 
 # Known device status fields and their meanings.
