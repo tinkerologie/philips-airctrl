@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Enforced `pyright --verifytypes philips_airctrl --ignoreexternal` (100% public type
+  completeness), `bandit` security scanning, and removal of redundant `@pytest.mark.asyncio`
+  decorators (`asyncio_mode = "auto"`) in CI ([#75](https://github.com/tinkerologie/philips-airctrl/issues/75)).
+
 ## [1.6.1] - 2026-12-18
 
 ### Added

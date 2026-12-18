@@ -92,7 +92,6 @@ class TestParseArgs:
 
 
 class TestAsyncMain:
-    @pytest.mark.asyncio
     async def test_status(self):
         mock_client = AsyncMock()
         mock_client.get_status.return_value = ({"power": True}, 60)
@@ -118,7 +117,6 @@ class TestAsyncMain:
             mock_print.assert_any_call({"power": True})
             mock_print.assert_any_call("max_age = 60")
 
-    @pytest.mark.asyncio
     async def test_status_json(self):
         mock_client = AsyncMock()
         mock_client.get_status.return_value = ({"power": True}, 60)
@@ -143,7 +141,6 @@ class TestAsyncMain:
             output = mock_print.call_args[0][0]
             assert json.loads(output) == {"power": True}
 
-    @pytest.mark.asyncio
     async def test_set_values(self):
         mock_client = AsyncMock()
 
@@ -166,7 +163,6 @@ class TestAsyncMain:
                 data={"power": True, "mode": "auto", "speed": "3"}
             )
 
-    @pytest.mark.asyncio
     async def test_set_values_as_int(self):
         mock_client = AsyncMock()
 
@@ -187,7 +183,6 @@ class TestAsyncMain:
 
             mock_client.set_control_values.assert_called_once_with(data={"speed": 3, "level": 5})
 
-    @pytest.mark.asyncio
     async def test_set_boolean_false(self):
         mock_client = AsyncMock()
 
@@ -210,7 +205,6 @@ class TestAsyncMain:
                 data={"power": True, "auto": False}
             )
 
-    @pytest.mark.asyncio
     async def test_set_invalid_int_value(self):
         mock_client = AsyncMock()
 
@@ -233,7 +227,6 @@ class TestAsyncMain:
             mock_print.assert_any_call("Cannot encode value 'notanint' as int")
             mock_client.set_control_values.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_keyboard_interrupt(self):
         mock_client = AsyncMock()
         mock_client.get_status.side_effect = KeyboardInterrupt()
@@ -253,7 +246,6 @@ class TestAsyncMain:
             await async_main()
             mock_client.shutdown.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_cancelled_error(self):
         mock_client = AsyncMock()
         mock_client.get_status.side_effect = asyncio.CancelledError()
@@ -273,7 +265,6 @@ class TestAsyncMain:
             await async_main()
             mock_client.shutdown.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_discover_command(self):
         with (
             patch("philips_airctrl.cli.parse_args") as mock_parse,
@@ -287,7 +278,6 @@ class TestAsyncMain:
             await async_main()
             mock_hd.assert_called_once_with(mock_args)
 
-    @pytest.mark.asyncio
     async def test_setup_command(self):
         with (
             patch("philips_airctrl.cli.parse_args") as mock_parse,
@@ -301,7 +291,6 @@ class TestAsyncMain:
             await async_main()
             mock_hs.assert_called_once_with(mock_args)
 
-    @pytest.mark.asyncio
     async def test_debug_mode(self):
         with (
             patch("philips_airctrl.cli.parse_args") as mock_parse,
@@ -316,7 +305,6 @@ class TestAsyncMain:
             await async_main()
             mock_logger.setLevel.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_status_observe(self):
         mock_client = AsyncMock()
 
@@ -346,7 +334,6 @@ class TestAsyncMain:
             mock_print.assert_any_call({"power": True})
             mock_print.assert_any_call({"power": False})
 
-    @pytest.mark.asyncio
     async def test_status_observe_json(self):
         mock_client = AsyncMock()
 
@@ -374,7 +361,6 @@ class TestAsyncMain:
             output = mock_print.call_args[0][0]
             assert json.loads(output) == {"power": True}
 
-    @pytest.mark.asyncio
     async def test_device_info_command_from_main(self):
         mock_client = AsyncMock()
 
@@ -397,7 +383,6 @@ class TestAsyncMain:
 
 
 class TestHandleDiscoverCommand:
-    @pytest.mark.asyncio
     async def test_with_network(self):
         mock_discovery = MagicMock()
         mock_discovery.discover_single_network = AsyncMock(return_value=[])
@@ -413,7 +398,6 @@ class TestHandleDiscoverCommand:
             await handle_discover_command(args)
             mock_discovery.discover_single_network.assert_called_once_with("192.168.1.0/24")
 
-    @pytest.mark.asyncio
     async def test_without_network(self):
         mock_discovery = MagicMock()
         mock_discovery.discover_devices = AsyncMock(return_value=[])
@@ -430,7 +414,6 @@ class TestHandleDiscoverCommand:
             await handle_discover_command(args)
             mock_discovery.discover_devices.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_with_devices_found(self):
         device = DeviceInfo(
             ip="192.168.1.50",
@@ -457,7 +440,6 @@ class TestHandleDiscoverCommand:
             printed = [str(c) for c in mock_print.call_args_list]
             assert any("Found 1 device(s)" in s for s in printed)
 
-    @pytest.mark.asyncio
     async def test_device_with_no_status(self):
         device = DeviceInfo(ip="192.168.1.50", status=None, reachable=False)
         mock_discovery = MagicMock()
@@ -475,7 +457,6 @@ class TestHandleDiscoverCommand:
 
 
 class TestHandleDeviceInfoCommand:
-    @pytest.mark.asyncio
     async def test_json_output(self):
         mock_report = MagicMock(spec=DeviceReport)
         mock_extractor = MagicMock()
@@ -497,7 +478,6 @@ class TestHandleDeviceInfoCommand:
             mock_extractor.export_json.assert_called_once_with(mock_report, pretty=True)
             mock_print.assert_any_call('{"test": true}')
 
-    @pytest.mark.asyncio
     async def test_yaml_output(self):
         mock_report = MagicMock(spec=DeviceReport)
         mock_extractor = MagicMock()
@@ -517,7 +497,6 @@ class TestHandleDeviceInfoCommand:
             await handle_device_info_command(args)
             mock_extractor.export_yaml.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_file_output(self, tmp_path):
         mock_report = MagicMock(spec=DeviceReport)
         mock_extractor = MagicMock()
@@ -543,7 +522,6 @@ class TestHandleDeviceInfoCommand:
 
 
 class TestHandleSetupCommand:
-    @pytest.mark.asyncio
     async def test_runs_wizard(self):
         mock_wizard = MagicMock()
         mock_wizard.run = AsyncMock()
@@ -575,7 +553,6 @@ class TestMain:
 
 
 class TestAsyncMainNoHost:
-    @pytest.mark.asyncio
     async def test_no_host_attribute(self):
         """Test when host attribute is missing from args."""
         with (
@@ -604,7 +581,6 @@ class TestDeviceInfoRawParseArgs:
 
 
 class TestHandleDeviceInfoRawCommand:
-    @pytest.mark.asyncio
     async def test_prints_json(self):
         mock_client = AsyncMock()
         mock_client.get_device_info.return_value = {
@@ -629,7 +605,6 @@ class TestHandleDeviceInfoRawCommand:
             output = json.loads(mock_print.call_args[0][0])
             assert output["modelid"] == "CX7550/01"
 
-    @pytest.mark.asyncio
     async def test_create_called_with_sync_false(self):
         """device-info-raw must create the client without the sync handshake."""
         mock_client = AsyncMock()
@@ -650,7 +625,6 @@ class TestHandleDeviceInfoRawCommand:
                 host="192.168.1.100", port=5683, sync=False, transports=None
             )
 
-    @pytest.mark.asyncio
     async def test_shutdown_called_on_error(self):
         """shutdown() must be called even when get_device_info() raises."""
         mock_client = AsyncMock()
@@ -670,7 +644,6 @@ class TestHandleDeviceInfoRawCommand:
 
 
 class TestAsyncMainDeviceInfoRaw:
-    @pytest.mark.asyncio
     async def test_device_info_raw_dispatched(self):
         with (
             patch("philips_airctrl.cli.parse_args") as mock_parse,

@@ -226,7 +226,6 @@ class TestDeviceInfoExtractor:
         extractor = DeviceInfoExtractor("192.168.1.100")
         assert extractor.port == 5683
 
-    @pytest.mark.asyncio
     async def test_get_device_info(self):
         mock_client = AsyncMock()
         mock_client.get_status.return_value = (
@@ -259,7 +258,6 @@ class TestDeviceInfoExtractor:
         assert report.system["UnknownField"].description == "Unknown field"
         mock_client.shutdown.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_get_device_info_shutdown_on_error(self):
         mock_client = AsyncMock()
         mock_client.get_status.side_effect = Exception("connection failed")

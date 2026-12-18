@@ -72,7 +72,6 @@ class TestSetupWizardInit:
 
 
 class TestSetupWizardRun:
-    @pytest.mark.asyncio
     async def test_run_no_devices(self):
         wizard = SetupWizard()
 
@@ -85,7 +84,6 @@ class TestSetupWizardRun:
             calls = [str(c) for c in mock_click.echo.call_args_list]
             assert any("No devices found" in s for s in calls)
 
-    @pytest.mark.asyncio
     async def test_run_no_device_selected(self):
         wizard = SetupWizard()
         device = _make_device()
@@ -101,7 +99,6 @@ class TestSetupWizardRun:
             calls = [str(c) for c in mock_click.echo.call_args_list]
             assert any("No device selected" in s for s in calls)
 
-    @pytest.mark.asyncio
     async def test_run_full_flow(self):
         wizard = SetupWizard()
         device = _make_device()
@@ -121,7 +118,6 @@ class TestSetupWizardRun:
 
 
 class TestDiscoveryStep:
-    @pytest.mark.asyncio
     async def test_scan_all_networks(self):
         wizard = SetupWizard()
         device = _make_device()
@@ -148,7 +144,6 @@ class TestDiscoveryStep:
             assert len(wizard.discovered_devices) == 1
             assert wizard.discovered_devices[0].ip == "192.168.1.50"
 
-    @pytest.mark.asyncio
     async def test_scan_specific_network(self):
         wizard = SetupWizard()
 
@@ -222,7 +217,6 @@ class TestDeviceSelectionStep:
 
 
 class TestDeviceInfoStep:
-    @pytest.mark.asyncio
     async def test_success(self):
         wizard = SetupWizard()
         wizard.selected_device = _make_device()
@@ -246,7 +240,6 @@ class TestDeviceInfoStep:
             await wizard._device_info_step()
             assert wizard.device_info is not None
 
-    @pytest.mark.asyncio
     async def test_failure(self):
         wizard = SetupWizard()
         wizard.selected_device = _make_device()
@@ -271,7 +264,6 @@ class TestDeviceInfoStep:
 
 
 class TestConfigurationStep:
-    @pytest.mark.asyncio
     async def test_no_device_info(self):
         wizard = SetupWizard()
         wizard.device_info = None
@@ -281,7 +273,6 @@ class TestConfigurationStep:
             calls = [str(c) for c in mock_click.echo.call_args_list]
             assert any("No device information" in s for s in calls)
 
-    @pytest.mark.asyncio
     async def test_saves_files(self, tmp_path):
         wizard = SetupWizard()
         wizard.selected_device = _make_device()
@@ -380,7 +371,6 @@ class TestRequireState:
 
 
 class TestConfigurationStepEdgeCases:
-    @pytest.mark.asyncio
     async def test_unnamed_device_without_ha_config(self, tmp_path):
         wizard = SetupWizard()
         wizard.selected_device = DeviceInfo(ip="192.168.1.50")
