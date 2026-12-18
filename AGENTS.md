@@ -37,6 +37,8 @@ All AI coding assistants (Claude Code, Gemini, GitHub Copilot, Cursor, Roo, Devi
 - `ruff check .` — Run ruff linter
 - `ruff format --check .` — Check code formatting
 - `mypy src` — Static type checking
+- `PYTHONPATH=src pyright --verifytypes philips_airctrl --ignoreexternal` — Verify 100% public type completeness
+- `bandit -c pyproject.toml -r src/` — Security scan
 - `pre-commit run --all-files` — Run all configured pre-commit hooks
 
 Dependencies are managed with `uv`; run the tools above through `uv run` (for example
@@ -86,7 +88,7 @@ src/philips_airctrl/
 
 - Always: Write tests for any new or modified functionality, verify changes locally, and update CHANGELOG.md under `[Unreleased]`.
 - Ask first: Major architectural changes, removing public APIs, or adding heavy external dependencies.
-- Never: Commit secrets, credentials, API keys, or private certificates. Never commit directly to `main`.
+- Never: Commit secrets, credentials, API keys, or private certificates. Never commit directly to `main`. Never push manual commits onto `dependabot/*` branches (breaks Dependabot signature verification; use `@dependabot recreate` or open a superseding PR).
 
 ## Issue and Pull Request Governance
 

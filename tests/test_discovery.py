@@ -92,7 +92,6 @@ class TestDeviceDiscovery:
             ranges = discovery.get_network_ranges()
             assert ranges == []
 
-    @pytest.mark.asyncio
     async def test_scan_ip_port_not_reachable(self):
         with patch("philips_airctrl.discovery.socket.socket") as mock_sock_class:
             mock_sock = MagicMock()
@@ -105,7 +104,6 @@ class TestDeviceDiscovery:
             result = await discovery.scan_ip("192.168.1.50")
             assert result is None
 
-    @pytest.mark.asyncio
     async def test_scan_ip_socket_exception(self):
         with patch("philips_airctrl.discovery.socket.socket") as mock_sock_class:
             mock_sock = MagicMock()
@@ -118,7 +116,6 @@ class TestDeviceDiscovery:
             result = await discovery.scan_ip("192.168.1.50")
             assert result is None
 
-    @pytest.mark.asyncio
     async def test_scan_ip_success(self):
         with (
             patch("philips_airctrl.discovery.socket.socket") as mock_sock_class,
@@ -156,7 +153,6 @@ class TestDeviceDiscovery:
             assert result.reachable is True
             mock_client.shutdown.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_scan_ip_timeout(self):
         with (
             patch("philips_airctrl.discovery.socket.socket") as mock_sock_class,
@@ -175,7 +171,6 @@ class TestDeviceDiscovery:
             result = await discovery.scan_ip("192.168.1.50")
             assert result is None
 
-    @pytest.mark.asyncio
     async def test_scan_ip_connection_error(self):
         with (
             patch("philips_airctrl.discovery.socket.socket") as mock_sock_class,
@@ -194,14 +189,12 @@ class TestDeviceDiscovery:
             result = await discovery.scan_ip("192.168.1.50")
             assert result is None
 
-    @pytest.mark.asyncio
     async def test_scan_ip_outer_exception(self):
         with patch("philips_airctrl.discovery.socket.socket", side_effect=OSError("fail")):
             discovery = DeviceDiscovery()
             result = await discovery.scan_ip("192.168.1.50")
             assert result is None
 
-    @pytest.mark.asyncio
     async def test_discover_devices(self):
         device = DeviceInfo(ip="192.168.1.50", reachable=True)
 
@@ -220,7 +213,6 @@ class TestDeviceDiscovery:
             assert len(devices) == 1
             assert devices[0].ip == "192.168.1.50"
 
-    @pytest.mark.asyncio
     async def test_discover_devices_uses_default_networks(self):
         with (
             patch.object(DeviceDiscovery, "get_network_ranges", return_value=["192.168.1.0/30"]),
@@ -230,7 +222,6 @@ class TestDeviceDiscovery:
             devices = await discovery.discover_devices()
             assert devices == []
 
-    @pytest.mark.asyncio
     async def test_discover_devices_skips_large_networks(self):
         with patch.object(DeviceDiscovery, "scan_ip", return_value=None) as mock_scan:
             discovery = DeviceDiscovery()
@@ -238,7 +229,6 @@ class TestDeviceDiscovery:
             assert devices == []
             mock_scan.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_discover_devices_handles_scan_exception(self):
         async def scan_raises(ip):
             raise Exception("scan failed")
@@ -248,7 +238,6 @@ class TestDeviceDiscovery:
             devices = await discovery.discover_devices(["192.168.1.0/30"])
             assert devices == []
 
-    @pytest.mark.asyncio
     async def test_discover_devices_invalid_network(self):
         with patch.object(DeviceDiscovery, "scan_ip", return_value=None) as mock_scan:
             discovery = DeviceDiscovery()
@@ -256,7 +245,6 @@ class TestDeviceDiscovery:
             assert devices == []
             mock_scan.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_discover_single_network(self):
         with patch.object(DeviceDiscovery, "discover_devices", new_callable=AsyncMock) as mock_dd:
             mock_dd.return_value = []

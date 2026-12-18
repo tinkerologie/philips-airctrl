@@ -144,7 +144,6 @@ class TestClient:
         assert Client.CONTROL_PATH == "/sys/dev/control"
         assert Client.SYNC_PATH == "/sys/dev/sync"
 
-    @pytest.mark.asyncio
     async def test_create_factory_method(self):
         with patch.object(Client, "_init", new_callable=AsyncMock) as mock_init:
             client = await Client.create("192.168.1.100", 5684)
@@ -211,7 +210,6 @@ class TestClient:
         with pytest.raises(TypeError):
             await Client.create("192.168.1.100", 5683, ["simple6"])  # type: ignore[misc]
 
-    @pytest.mark.asyncio
     async def test_async_context_manager(self):
         with patch.object(Client, "_init", new_callable=AsyncMock) as mock_init:
             async with Client("192.168.1.100") as client:
@@ -224,13 +222,11 @@ class TestClient:
             mock_context.shutdown.assert_awaited_once()
             assert client._client_context is None
 
-    @pytest.mark.asyncio
     async def test_async_context_manager_no_context(self):
         with patch.object(Client, "_init", new_callable=AsyncMock):
             async with Client("192.168.1.100"):
                 pass  # shutdown with no _client_context should not raise
 
-    @pytest.mark.asyncio
     async def test_shutdown(self):
         client = Client("192.168.1.100")
         mock_context = AsyncMock()
@@ -240,7 +236,6 @@ class TestClient:
         mock_context.shutdown.assert_awaited_once()
         assert client._client_context is None
 
-    @pytest.mark.asyncio
     async def test_shutdown_twice_is_noop(self):
         client = Client("192.168.1.100")
         mock_context = _once_only_context()
@@ -251,7 +246,6 @@ class TestClient:
 
         mock_context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_concurrent_shutdown_is_noop(self):
         client = Client("192.168.1.100")
         mock_context = _once_only_context()
@@ -261,12 +255,10 @@ class TestClient:
 
         mock_context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_shutdown_no_context(self):
         client = Client("192.168.1.100")
         await client.shutdown()
 
-    @pytest.mark.asyncio
     async def test_cancelled_shutdown_finishes_and_is_awaited_again(self):
         client = Client("192.168.1.100")
         context = AsyncMock()
@@ -306,7 +298,6 @@ class TestClient:
         assert events == ["second returned"]
         context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_concurrent_shutdown_waits_for_teardown(self):
         client = Client("192.168.1.100")
         context = AsyncMock()
@@ -323,7 +314,6 @@ class TestClient:
 
         context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_shutdown_error_reaches_waiting_callers_then_noop(self):
         client = Client("192.168.1.100")
         context = AsyncMock()
@@ -346,7 +336,6 @@ class TestClient:
         await client.shutdown()  # finished teardown: no-op, error not re-raised
         context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_shutdown_error_after_cancel_is_retrieved(self, caplog):
         client = Client("192.168.1.100")
         context = AsyncMock()
@@ -376,7 +365,6 @@ class TestClient:
         await client.shutdown()  # no-op, the logged error is not re-raised
         context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_shutdown_after_reinit_tears_down_new_context(self):
         client = Client("192.168.1.100")
         old, new = AsyncMock(), AsyncMock()
@@ -389,7 +377,6 @@ class TestClient:
         old.shutdown.assert_awaited_once()
         new.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_reinit_during_teardown_keeps_old_teardown_referenced(self):
         client = Client("192.168.1.100")
         old, new = AsyncMock(), AsyncMock()
@@ -421,7 +408,6 @@ class TestClient:
         old.shutdown.assert_awaited_once()
         new.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_sync(self):
         client = Client("192.168.1.100")
 
@@ -451,7 +437,6 @@ class TestClient:
             assert call_args.payload == b"12345678"
             mock_encryption.set_client_key.assert_called_once_with("ABCD1234")
 
-    @pytest.mark.asyncio
     async def test_get_status(self):
         client = Client("192.168.1.100")
 
@@ -486,7 +471,6 @@ class TestClient:
         assert status == {"power": True, "mode": "auto"}
         assert max_age == 120
 
-    @pytest.mark.asyncio
     async def test_get_status_without_observe(self):
         client = Client("192.168.1.100")
 
@@ -524,7 +508,6 @@ class TestClient:
         assert status == {"power": True, "mode": "auto"}
         assert max_age == 120
 
-    @pytest.mark.asyncio
     async def test_get_status_without_observe_skips_an_observation_already_ended(self):
         client, context, _ = _observing_client()
         requester = _requester('{"power": true}')
@@ -537,7 +520,6 @@ class TestClient:
         assert status == {"power": True}
         requester.observation.cancel.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_get_status_no_max_age(self):
         client = Client("192.168.1.100")
 
@@ -568,7 +550,6 @@ class TestClient:
         assert status == {"power": True}
         assert max_age == 60
 
-    @pytest.mark.asyncio
     async def test_get_status_network_error(self):
         client = Client("192.168.1.100")
 
@@ -587,7 +568,6 @@ class TestClient:
         with pytest.raises(NetworkError):
             await client.get_status()
 
-    @pytest.mark.asyncio
     async def test_set_control_value(self):
         client = Client("192.168.1.100")
 
@@ -603,7 +583,6 @@ class TestClient:
             )
             assert result is True
 
-    @pytest.mark.asyncio
     async def test_set_control_values_success(self):
         client = Client("192.168.1.100")
 
@@ -648,7 +627,6 @@ class TestClient:
         }
         assert result is True
 
-    @pytest.mark.asyncio
     async def test_set_control_values_failure_no_retry(self):
         client = Client("192.168.1.100")
 
@@ -672,7 +650,6 @@ class TestClient:
         result = await client.set_control_values({"power": True}, retry_count=0, resync=False)
         assert result is False
 
-    @pytest.mark.asyncio
     async def test_set_control_values_failure_with_resync(self):
         client = Client("192.168.1.100")
 
@@ -717,7 +694,6 @@ class TestClient:
         assert sync_called is True
         mock_sl.assert_called_once_with(0.5)
 
-    @pytest.mark.asyncio
     async def test_set_control_values_iterative_retry_exhaustion(self):
         """Test that iterative retry exhausts all attempts with sleep between them."""
         client = Client("192.168.1.100")
@@ -760,7 +736,6 @@ class TestClient:
         # Sleep called between retries (3 times, not after final attempt)
         assert mock_sl.call_count == 3
 
-    @pytest.mark.asyncio
     async def test_observe_status(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -774,7 +749,6 @@ class TestClient:
         # The device ended the observation, so the client must not cancel it again.
         first.observation.cancel.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_init_method(self):
         with (
             patch("philips_airctrl.coap.client.Context") as mock_ctx_class,
@@ -788,7 +762,6 @@ class TestClient:
             assert client._encryption_context is not None
             mock_sync.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_init_method_sync_false(self):
         """When sync=False, _init() must NOT call _sync()."""
         with (
@@ -803,7 +776,6 @@ class TestClient:
             assert client._encryption_context is not None
             mock_sync.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_create_factory_method_sync_false(self):
         """Client.create(..., sync=False) should skip the handshake."""
         with patch.object(Client, "_init", new_callable=AsyncMock) as mock_init:
@@ -811,7 +783,6 @@ class TestClient:
             assert isinstance(client, Client)
             mock_init.assert_called_once_with(sync=False)
 
-    @pytest.mark.asyncio
     async def test_create_factory_method_sync_true_default(self):
         """Client.create() without sync kwarg should perform the sync."""
         with patch.object(Client, "_init", new_callable=AsyncMock) as mock_init:
@@ -822,7 +793,6 @@ class TestClient:
     def test_info_path_constant(self):
         assert Client.INFO_PATH == "/sys/dev/info"
 
-    @pytest.mark.asyncio
     async def test_get_device_info(self):
         """get_device_info() sends a plain GET to INFO_PATH and returns parsed dict."""
         client = Client("192.168.1.100")
@@ -852,7 +822,6 @@ class TestClient:
         assert call_args.opt.observe is None
         assert result == {"modelid": "CX7550/01", "name": "My Fan", "device_id": "abc123"}
 
-    @pytest.mark.asyncio
     async def test_get_device_info_no_encryption(self):
         """get_device_info() must NOT use the encryption context."""
         client = Client("192.168.1.100")
@@ -878,7 +847,6 @@ class TestClient:
         mock_encryption.decrypt.assert_not_called()
         mock_encryption.encrypt.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_get_device_info_network_error(self):
         """NetworkError from the transport is propagated by get_device_info()."""
         client = Client("192.168.1.100")
@@ -901,13 +869,11 @@ class TestClient:
 class TestClientNotInitialised:
     """Requests made before the context exists or after shutdown() fail with a clear error."""
 
-    @pytest.mark.asyncio
     async def test_get_status_before_init_raises(self):
         client = Client("192.168.1.100")
         with pytest.raises(ClientNotInitialisedError, match="Client not initialised"):
             await client.get_status()
 
-    @pytest.mark.asyncio
     async def test_set_control_values_before_init_raises(self):
         client = Client("192.168.1.100")
         with pytest.raises(ClientNotInitialisedError):
@@ -916,7 +882,6 @@ class TestClientNotInitialised:
     def test_error_is_runtime_error(self):
         assert issubclass(ClientNotInitialisedError, RuntimeError)
 
-    @pytest.mark.asyncio
     async def test_requests_after_shutdown_raise(self):
         client, context, _ = _observing_client()
         context.shutdown = AsyncMock()
@@ -932,7 +897,6 @@ class TestClientNotInitialised:
         with pytest.raises(ClientNotInitialisedError):
             await anext(client.observe_status())
 
-    @pytest.mark.asyncio
     async def test_create_passes_host_and_port(self):
         context = MagicMock()
         context.shutdown = AsyncMock()
@@ -944,7 +908,6 @@ class TestClientNotInitialised:
         await client.shutdown()
         context.shutdown.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_create_sync_is_keyword_only(self):
         with (
             patch.object(Client, "_init", new_callable=AsyncMock),
@@ -956,7 +919,6 @@ class TestClientNotInitialised:
 class TestObserveStatusRenewal:
     """Observe renewal and cleanup for issue #34."""
 
-    @pytest.mark.asyncio
     async def test_renews_on_the_same_session_and_cancels_the_old_observation(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -976,7 +938,6 @@ class TestObserveStatusRenewal:
         second.observation.cancel.assert_called_once_with()
         sync.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_default_interval_follows_max_age(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}', max_age=1)
@@ -1005,7 +966,6 @@ class TestObserveStatusRenewal:
         response.opt = object()
         assert Client._max_age(response) == 60
 
-    @pytest.mark.asyncio
     async def test_renewal_with_an_unchanged_status_is_not_yielded(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1020,7 +980,6 @@ class TestObserveStatusRenewal:
         assert results == [{"power": True}, {"power": False}]
         assert context.request.call_count == 2
 
-    @pytest.mark.asyncio
     async def test_failed_renewal_raises_and_cancels_both_observations(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1035,7 +994,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("late", ['{"power": false}', '{"power": true}'])
     async def test_unanswered_renewal_is_kept_and_its_late_answer_yielded(self, late):
         # AWS_Philips_AIR_Combo@86 pushes only to the newest token and answers
@@ -1064,7 +1022,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_next_unanswered_renewal_replaces_the_kept_one(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1087,7 +1044,6 @@ class TestObserveStatusRenewal:
         second.observation.cancel.assert_called_once_with()
         third.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_error_answer_to_a_kept_renewal_raises(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1106,7 +1062,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_closing_while_a_renewal_is_kept_drops_it(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1125,7 +1080,6 @@ class TestObserveStatusRenewal:
         assert second.response.cancelled()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_cancelling_during_a_renewal_cancels_both_observations(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1144,7 +1098,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_error_on_the_old_token_during_a_renewal_is_dropped(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1167,7 +1120,6 @@ class TestObserveStatusRenewal:
             assert await late == {"power": False}
             await stream.aclose()
 
-    @pytest.mark.asyncio
     async def test_push_to_the_old_token_during_a_renewal_is_yielded(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1190,7 +1142,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         assert second.response.cancelled()
 
-    @pytest.mark.asyncio
     async def test_late_answer_during_the_next_renewal_is_yielded(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1218,7 +1169,6 @@ class TestObserveStatusRenewal:
         assert context.request.call_count == 3
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("renew_interval", [0, False])
     async def test_zero_renew_interval_disables_renewal(self, renew_interval):
         client, context, _ = _observing_client()
@@ -1237,7 +1187,6 @@ class TestObserveStatusRenewal:
 
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_cancelling_the_initial_registration_drops_it(self):
         client, context, _ = _observing_client()
         first = _requester(None)
@@ -1252,7 +1201,6 @@ class TestObserveStatusRenewal:
         assert first.response.cancelled()
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_timeout_from_the_observation_itself_propagates(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1268,7 +1216,6 @@ class TestObserveStatusRenewal:
         # aiocoap ended the observation with the error; no second cancel.
         first.observation.cancel.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_early_break_cancels_once(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1281,7 +1228,6 @@ class TestObserveStatusRenewal:
 
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_failed_initial_response_cancels_once(self, caplog):
         client, context, _ = _observing_client()
         first = _requester(error=NetworkError("unreachable"))
@@ -1293,13 +1239,11 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         assert "network error while observing status" in caplog.text
 
-    @pytest.mark.asyncio
     async def test_rejects_a_negative_renew_interval(self):
         client, _, _ = _observing_client()
         with pytest.raises(ValueError, match="renew_interval"):
             await anext(client.observe_status(renew_interval=-1))
 
-    @pytest.mark.asyncio
     async def test_device_ending_a_renewal_does_not_cancel_twice(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1314,7 +1258,6 @@ class TestObserveStatusRenewal:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_network_error_on_the_observation_propagates(self):
         client, context, _ = _observing_client()
         first = _requester('{"power": true}')
@@ -1364,7 +1307,6 @@ class TestObserveStatusUndecryptablePush:
         with pytest.raises(ValueError, match="non-hexadecimal number found in fromhex"):
             encryption.decrypt(_corrupted_push(encryption, '{"power": true}'))
 
-    @pytest.mark.asyncio
     async def test_unreadable_registration_response_waits_for_the_next_push(self, caplog):
         # Push-only firmware answers the registration GET with the next push,
         # so a corrupted push can arrive as the registration response.
@@ -1389,7 +1331,6 @@ class TestObserveStatusUndecryptablePush:
         )
         assert "corrupted" not in record.getMessage()
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "error",
         [
@@ -1422,7 +1363,6 @@ class TestObserveStatusUndecryptablePush:
         assert "skipping an unreadable notification status" in caplog.text
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_unreadable_renewal_response_is_skipped(self, caplog):
         client, context, encryption = _observing_client()
         first = _requester('{"power": true}')
@@ -1441,7 +1381,6 @@ class TestObserveStatusUndecryptablePush:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_skipped_registration_then_readable_renewal_is_the_first_yield(self):
         client, context, encryption = _observing_client()
         first = _requester('{"power": "corrupted"}')
@@ -1457,7 +1396,6 @@ class TestObserveStatusUndecryptablePush:
         first.observation.cancel.assert_called_once_with()
         second.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_unreadable_registration_then_device_end_yields_nothing(self):
         client, context, encryption = _observing_client()
         first = _requester('{"power": "corrupted"}')
@@ -1472,7 +1410,6 @@ class TestObserveStatusUndecryptablePush:
         # The device ended the observation itself; no second cancel.
         first.observation.cancel.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_unreadable_error_response_still_raises(self):
         client, context, encryption = _observing_client()
         first = _requester("{}", successful=False)
@@ -1484,7 +1421,6 @@ class TestObserveStatusUndecryptablePush:
 
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     async def test_readable_status_without_state_reported_still_raises(self):
         client, context, _ = _observing_client()
         response = _response("{}")
@@ -1501,7 +1437,6 @@ class TestObserveStatusUndecryptablePush:
 
         first.observation.cancel.assert_called_once_with()
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("corrupted_first", [True, False], ids=["registration", "notification"])
     async def test_real_corrupted_push_is_skipped_end_to_end(self, corrupted_first):
         client, context, _ = _observing_client()

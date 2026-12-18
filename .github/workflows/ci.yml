@@ -39,6 +39,19 @@ jobs:
       - name: Type check
         run: uv run --frozen --no-sync mypy
 
+      - name: Verify public type completeness
+        run: PYTHONPATH=src uv run --frozen --no-sync pyright --verifytypes philips_airctrl --ignoreexternal
+
+      - name: Security scan
+        run: uv run --frozen --no-sync bandit -c pyproject.toml -r src/
+
+      - name: Check no redundant pytest.mark.asyncio decorators
+        run: |
+          if grep -rn "@pytest\.mark\.asyncio" tests/; then
+            echo "::error::Redundant @pytest.mark.asyncio found; pyproject.toml sets asyncio_mode = 'auto'."
+            exit 1
+          fi
+
   test:
     timeout-minutes: 30
     name: Test (Python ${{ matrix.python-version }})
